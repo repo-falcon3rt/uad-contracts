@@ -3,7 +3,6 @@ import { deployments, ethers, getNamedAccounts, network } from "hardhat";
 import { before, describe, it } from "mocha";
 import { UbiquityAlgorithmicDollarManager } from "../artifacts/types/UbiquityAlgorithmicDollarManager";
 import { expect } from "./setup";
-import { mineBlock } from "./utils/hardhatNode";
 import { UbiquityAlgorithmicDollar } from "../artifacts/types/UbiquityAlgorithmicDollar";
 import { ERC20 } from "../artifacts/types/ERC20";
 import { TWAPOracle } from "../artifacts/types/TWAPOracle";
@@ -17,9 +16,9 @@ describe("Bonding", () => {
   let secondAccount: Signer;
   let uAD: UbiquityAlgorithmicDollar;
   let sablier: string;
-  let USDC: string;
   let DAI: string;
-  let CurveFactory: string;
+  let USDC: string;
+  let curveFactory: string;
   let curve3CrvBasePool: string;
   let curve3CrvToken: string;
   let curveWhaleAddress: string;
@@ -29,9 +28,9 @@ describe("Bonding", () => {
   before(async () => {
     ({
       sablier,
-      USDC,
       DAI,
-      CurveFactory,
+      USDC,
+      curveFactory,
       curve3CrvBasePool,
       curve3CrvToken,
       curveWhaleAddress,
@@ -54,7 +53,6 @@ describe("Bonding", () => {
         args: [await admin.getAddress()],
       }
     );
-    // manager = new ethers.Contract(Manager.address, Manager.abi, provider);
     manager = (await ethers.getContractAt(
       "UbiquityAlgorithmicDollarManager",
       Manager.address
@@ -71,18 +69,16 @@ describe("Bonding", () => {
       UAD.address
     )) as UbiquityAlgorithmicDollar;
 
-    // mint 10000 uAD each for admin and secondAccount
-    const mintings = [admin, secondAccount].map(
+    // mint 10000 uAD each for admin, manager and secondAccount
+    const mintings = [
+      await admin.getAddress(),
+      await secondAccount.getAddress(),
+      manager.address,
+    ].map(
       async (signer): Promise<ContractTransaction> =>
-        uAD
-          .connect(admin)
-          .mint(await signer.getAddress(), ethers.utils.parseEther("10000"))
+        uAD.connect(admin).mint(signer, ethers.utils.parseEther("10000"))
     );
     await Promise.all(mintings);
-
-    await uAD
-      .connect(admin)
-      .mint(manager.address, ethers.utils.parseEther("10000"));
 
     await manager.connect(admin).setuADTokenAddress(uAD.address);
 
@@ -97,6 +93,10 @@ describe("Bonding", () => {
     });
 
     const curveWhale = ethers.provider.getSigner(curveWhaleAddress);
+    // mint uad for whale
+    await uAD
+      .connect(admin)
+      .mint(curveWhaleAddress, ethers.utils.parseEther("10"));
 
     await crvToken
       .connect(curveWhale)
@@ -105,7 +105,7 @@ describe("Bonding", () => {
     await manager
       .connect(admin)
       .deployStableSwapPool(
-        CurveFactory,
+        curveFactory,
         curve3CrvBasePool,
         crvToken.address,
         10,
@@ -116,7 +116,7 @@ describe("Bonding", () => {
 
     const TWAPOracleDeployment = await deployments.deploy("TWAPOracle", {
       from: await admin.getAddress(),
-      args: [metaPoolAddr, curve3CrvToken, uAD.address],
+      args: [metaPoolAddr, uAD.address, curve3CrvToken],
     });
 
     twapOracle = (await ethers.getContractAt(
@@ -125,18 +125,6 @@ describe("Bonding", () => {
     )) as TWAPOracle;
 
     await manager.connect(admin).setTwapOracleAddress(twapOracle.address);
-
-    await twapOracle.connect(secondAccount).update();
-
-    let blockTimestamp =
-      (await twapOracle.reservesBlockTimestampLast()) + 23 * 3600;
-    await mineBlock(blockTimestamp);
-    await twapOracle.connect(secondAccount).update();
-
-    blockTimestamp =
-      (await twapOracle.reservesBlockTimestampLast()) + 23 * 3600;
-    await mineBlock(blockTimestamp);
-    await twapOracle.connect(secondAccount).update();
 
     const BondingDeployment = await deployments.deploy("Bonding", {
       from: await admin.getAddress(),
@@ -333,9 +321,9 @@ describe("Bonding", () => {
 
   describe("StableSwap meta pool TWAP oracle", () => {
     it("Oracle should return the correct initial price", async () => {
-      expect(
-        await twapOracle.consult(uAD.address, ethers.utils.parseEther("1"))
-      ).to.equal(ethers.utils.parseEther("1"));
+      expect(await twapOracle.consult(uAD.address)).to.equal(
+        ethers.utils.parseEther("1")
+      );
     });
   });
 
