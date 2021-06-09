@@ -1,15 +1,13 @@
 import { task } from "hardhat/config";
 import "@nomiclabs/hardhat-waffle";
-import { ERC20 } from "./types/ERC20";
-import { ICurveFactory } from "./types/ICurveFactory";
-import { UbiquityAlgorithmicDollar } from "./types/UbiquityAlgorithmicDollar";
-import { UbiquityAlgorithmicDollarManager } from "./types/UbiquityAlgorithmicDollarManager";
-import { CurveUADIncentive } from "./types/CurveUADIncentive";
+import { ICurveFactory } from "../artifacts/types/ICurveFactory";
+import { UbiquityAlgorithmicDollar } from "../artifacts/types/UbiquityAlgorithmicDollar";
+import { UbiquityAlgorithmicDollarManager } from "../artifacts/types/UbiquityAlgorithmicDollarManager";
 import { IMetaPool } from "../artifacts/types/IMetaPool";
 // This file is only here to make interacting with the Dapp easier,
 // feel free to ignore it if you don't need it.
 
-task("metapool", "Sends ETH and tokens to an address").setAction(
+task("metapool", "Get info about our curve metapool").setAction(
   async (
     taskArgs: { receiver: string; manager: string },
     { ethers, getNamedAccounts }
@@ -31,15 +29,18 @@ task("metapool", "Sends ETH and tokens to an address").setAction(
       uADAdr
     )) as UbiquityAlgorithmicDollar;
     const metaPoolAddr = await manager.stableSwapMetaPoolAddress();
-    console.log(` metaPoolAddr:${metaPoolAddr}  `);
+    console.log(`---metaPoolAddr:${metaPoolAddr}  `);
     const metaPool = (await ethers.getContractAt(
       "IMetaPool",
       metaPoolAddr
     )) as IMetaPool;
-    const curveFactory = "0x0959158b6040D32d04c301A72CBFD6b39E21c9AE";
-    const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F";
-    const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
-    const USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
+    let curveFactory = "";
+    let DAI = "";
+    let USDC = "";
+    let USDT = "";
+
+    ({ curveFactory, DAI, USDC, USDT } = await getNamedAccounts());
+
     const curvePoolFactory = (await ethers.getContractAt(
       "ICurveFactory",
       curveFactory
@@ -52,7 +53,12 @@ task("metapool", "Sends ETH and tokens to an address").setAction(
     pool0UADbal:${ethers.utils.formatEther(pool0UADbal)}
     pool1CRVbal:${ethers.utils.formatEther(pool1CRVbal)}
       `);
-
+    const rates = await curvePoolFactory.get_rates(metaPool.address);
+    console.log(`
+      rates
+      0:${ethers.utils.formatEther(rates[0])}
+      1:${ethers.utils.formatEther(rates[1])}
+        `);
     const underBalances = await curvePoolFactory.get_underlying_balances(
       metaPool.address
     );
@@ -61,8 +67,8 @@ task("metapool", "Sends ETH and tokens to an address").setAction(
     underBalances
     0:${ethers.utils.formatEther(underBalances[0])}
     1:${ethers.utils.formatEther(underBalances[1])}
-    2:${ethers.utils.formatEther(underBalances[2])}
-    3:${ethers.utils.formatEther(underBalances[3])}
+    2:${ethers.utils.formatUnits(underBalances[2], "mwei")}
+    3:${ethers.utils.formatUnits(underBalances[3], "mwei")}
         `);
     const indices = await curvePoolFactory.get_coin_indices(
       metaPool.address,
@@ -70,8 +76,8 @@ task("metapool", "Sends ETH and tokens to an address").setAction(
       USDT
     );
     console.log(`
-    DAI indices:${indices[0]}
-    USDT indices:${indices[1]}  `);
+    DAI indices:${indices[0].toString()}
+    USDT indices:${indices[1].toString()}  `);
 
     const indices2 = await curvePoolFactory.get_coin_indices(
       metaPool.address,
@@ -79,39 +85,38 @@ task("metapool", "Sends ETH and tokens to an address").setAction(
       USDC
     );
     console.log(`
-    uAD indices:${indices2[0]}
-    USDC indices:${indices2[1]}  `);
+    uAD indices:${indices2[0].toString()}
+    USDC indices:${indices2[1].toString()}  `);
     const dyDAI2USDT = await metaPool[
       "get_dy_underlying(int128,int128,uint256)"
     ](indices[0], indices[1], ethers.utils.parseEther("1"));
-    console.log(`
-          DAI2USDT:${ethers.utils.formatEther(dyDAI2USDT)}
-            `);
 
     const dyuAD2USDC = await metaPool[
       "get_dy_underlying(int128,int128,uint256)"
     ](indices2[0], indices2[1], ethers.utils.parseEther("1"));
-    console.log(`
-    uAD2USDC:${ethers.utils.formatEther(dyuAD2USDC)}
-      `);
+
     const dyuAD2DAI = await metaPool[
       "get_dy_underlying(int128,int128,uint256)"
     ](indices2[0], indices[0], ethers.utils.parseEther("1"));
-    console.log(`
-      uAD2DAI:${ethers.utils.formatEther(dyuAD2DAI)}
-        `);
 
     const dyuAD2USDT = await metaPool[
       "get_dy_underlying(int128,int128,uint256)"
     ](indices2[0], indices[1], ethers.utils.parseEther("1"));
+    const decimals = await curvePoolFactory.get_underlying_decimals(
+      metaPool.address
+    );
     console.log(`
-          uAD2USDT:${ethers.utils.formatEther(dyuAD2USDT)}
-            `);
-    const rates = await curvePoolFactory.get_rates(metaPool.address);
+    uAD decimals : ${decimals[0].toString()}
+    DAI decimals : ${decimals[1].toString()}
+    USDC decimals : ${decimals[2].toString()}
+    USDT decimals : ${decimals[3].toString()}
+    `);
+
     console.log(`
-    rates
-    0:${ethers.utils.formatEther(rates[0])}
-    1:${ethers.utils.formatEther(rates[1])}
+    1 DAI => ${ethers.utils.formatUnits(dyDAI2USDT, "mwei")} USDT
+    1 uAD => ${ethers.utils.formatUnits(dyuAD2USDC, "mwei")} USDC
+    1 uAD => ${ethers.utils.formatEther(dyuAD2DAI)} DAI
+    1 uAD => ${ethers.utils.formatUnits(dyuAD2USDT, "mwei")} USDT
       `);
   }
 );
