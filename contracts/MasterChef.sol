@@ -96,11 +96,6 @@ contract MasterChef {
                 ((user.amount * pool.accuGOVPerShare) / 1e12) - user.rewardDebt;
             _safeUGOVTransfer(sender, pending);
         }
-        /*  pool.lpToken.safeTransferFrom(
-            address(msg.sender),
-            address(this),
-            _amount
-        ); */
         user.amount = user.amount + _amount;
         user.rewardDebt = (user.amount * pool.accuGOVPerShare) / 1e12;
         emit Deposit(sender, _amount);
@@ -119,7 +114,6 @@ contract MasterChef {
         _safeUGOVTransfer(sender, pending);
         user.amount = user.amount - _amount;
         user.rewardDebt = (user.amount * pool.accuGOVPerShare) / 1e12;
-        /*  pool.lpToken.safeTransfer(msg.sender, _amount); */
         emit Withdraw(sender, _amount);
     }
 
@@ -185,10 +179,6 @@ contract MasterChef {
         _updateUGOVMultiplier();
         uint256 lpSupply =
             IERC1155Ubiquity(manager.bondingShareAddress()).totalSupply();
-        /*  IERC20(manager.stableSwapMetaPoolAddress()).balanceOf(
-                manager.bondingContractAddress()
-            ); */
-
         if (lpSupply == 0) {
             pool.lastRewardBlock = block.number;
             return;
